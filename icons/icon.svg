@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- Background -->
+  <rect width="128" height="128" rx="22" fill="#6366f1"/>
+  <!-- Pencil body + eraser arc -->
+  <g transform="translate(16 8) scale(4)">
+    <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z" fill="white"/>
+    <!-- Tip shading -->
+    <path d="M7.5 20.5L2 22l1.5-5.5z" fill="rgba(165,180,252,0.5)"/>
+  </g>
+</svg>
