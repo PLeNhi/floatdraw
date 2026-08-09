@@ -1,3 +1,6 @@
+
+<img width="128" height="128" alt="icon128" src="https://github.com/user-attachments/assets/30559ffc-6533-4504-af5e-5cd024c97bb1" />
+
 # FloatDraw
 
 FloatDraw is a lightweight Chrome Extension that provides an Excalidraw-like floating canvas on top of any webpage.
@@ -7,6 +10,12 @@ Unlike Excalidraw, FloatDraw never opens a new tab.
 The user can summon the canvas from a floating button (similar to iPhone AssistiveTouch), draw diagrams, then collapse it back into a small floating button.
 
 The goal is to support teaching, Bible study, presentations, note-taking, and quick diagram creation without leaving the current webpage.
+
+---
+
+# Screenshort
+<img width="1280" height="800" alt="floatscreen (1)" src="https://github.com/user-attachments/assets/92066101-4f4e-499b-937e-b80793463504" />
+
 
 ---
 
