@@ -17,6 +17,7 @@ import type {
   ExcalidrawImperativeAPI,
 } from "@excalidraw/excalidraw/types";
 import { useCanvasInteraction } from "../../hooks/useCanvasInteraction";
+import { StickyNotesButton } from "./StickyNotes";
 import { migrateLegacy } from "../../services/legacyMigration";
 import { loadScene, saveScene, type SavedScene } from "../../services/storage";
 import type { CanvasState, ResizeDir } from "../../types";
@@ -423,6 +424,7 @@ export function FloatingCanvas({
           initialData={initialData}
           onChange={handleChange}
           name={filename}
+          renderTopRightUI={() => <StickyNotesButton getApi={() => apiRef.current} />}
         >
           <MainMenu>
             <MainMenu.DefaultItems.LoadScene />

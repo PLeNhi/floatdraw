@@ -89,6 +89,7 @@ Supports (powered by [Excalidraw](https://github.com/excalidraw/excalidraw)):
 - Image
 - Eraser
 - Flowchart: select a shape and press Cmd/Ctrl + Arrow key
+- Sticky notes: 13 colors from the **Sticky** button (top right)
 
 ---
 
@@ -155,6 +156,12 @@ Chrome Extension Manifest V3
 chrome.storage
 
 Vite + CRXJS
+
+---
+
+## Credits
+
+Sticky notes: [Sticky Notes](https://libraries.excalidraw.com/) library by [ferminrp](https://github.com/ferminrp), published in [excalidraw-libraries](https://github.com/excalidraw/excalidraw-libraries) (MIT).
 
 ---
 
