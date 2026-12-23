@@ -1,3 +1,6 @@
+// Not declared under content_scripts: FloatDraw only runs on a tab after its toolbar icon is clicked
+import contentScript from '../content/index.tsx?script'
+
 const TOGGLE = { type: 'floatdraw:toggle' }
 
 async function sendToggle(tabId: number): Promise<boolean> {
@@ -8,14 +11,13 @@ async function sendToggle(tabId: number): Promise<boolean> {
   }
 }
 
-// Toolbar icon toggles the canvas. Tabs opened before the extension was installed or updated have no
-// content script (it is only injected on page load), so inject it on demand (activeTab + scripting).
+// Toolbar icon toggles the canvas; the first click on a tab injects the app (activeTab + scripting).
 chrome.action.onClicked.addListener(async (tab) => {
   if (tab.id === undefined || (await sendToggle(tab.id))) return
   try {
     await chrome.scripting.executeScript({
       target: { tabId: tab.id },
-      files: chrome.runtime.getManifest().content_scripts?.[0]?.js ?? [],
+      files: [contentScript],
     })
   } catch (err) {
     console.warn('[FloatDraw] cannot run on this page (chrome://, Web Store, PDF viewer…):', err)

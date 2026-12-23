@@ -44,7 +44,7 @@ The goal is to support teaching, Bible study, presentations, note-taking, and qu
 
 ### Floating Button
 
-Always visible.
+Nothing runs on a page until you click the FloatDraw toolbar icon on that tab. The first click opens the canvas; after closing it, the floating button stays on that tab until the page is reloaded. Clicking the icon again toggles the canvas.
 
 Draggable.
 

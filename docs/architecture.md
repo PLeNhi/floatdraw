@@ -3,10 +3,10 @@
 ## Overview
 
 ```
-Any web page
-   │
+Toolbar icon click  (src/background/index.ts)
+   │  first click on a tab: chrome.scripting injects the app (activeTab), nothing runs before that
    ▼
-Content script  (src/content/index.tsx, runs on every page, ~150 KB)
+Content script  (src/content/index.tsx, ~150 KB, not declared in the manifest)
    │  mounts a Shadow DOM host: page CSS can't reach our UI, ours can't reach the page
    ▼
 Floating Button  ──click──▶  Floating Canvas  (lazy-loaded chunk, first open only)
@@ -97,9 +97,10 @@ scene is applied on open and undo history is cleared.
 **Close**: ESC (only when Excalidraw has nothing to cancel), click outside, ✕ or toolbar icon →
 flush save → blur so keys go back to the page → button.
 
-**Toolbar icon** (`src/background/index.ts`): toggles the canvas. A tab opened before the
-extension was installed/updated has no content script, so it is injected on click (`activeTab` +
-`scripting`) and the toggle is retried until the app answers.
+**Toolbar icon** (`src/background/index.ts`): toggles the canvas. The content script is not in the
+manifest; it is built via CRXJS `?script` and injected on the first click (`activeTab` + `scripting`),
+then the toggle is retried until the app answers. A root left by a previous extension version (dead
+after reload/update) is replaced on injection.
 
 **Export**: Excalidraw's menu (PNG, SVG, clipboard, `.excalidraw` file); the file name is the
 title-bar name (`appState.name`).

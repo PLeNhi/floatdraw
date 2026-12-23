@@ -4,7 +4,9 @@ import { App } from '../App'
 import { loadButtonPosition } from '../services/storage'
 
 async function mount() {
-  if (document.getElementById('floatdraw-root')) return
+  // Only injected when the toolbar icon got no answer from this tab, so an existing root is a dead copy
+  // left by a previous version of the extension (reloaded/updated): replace it.
+  document.getElementById('floatdraw-root')?.remove()
 
   const saved = await loadButtonPosition().catch((err) => {
     console.error('[FloatDraw] storage error:', err)
