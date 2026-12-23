@@ -1,16 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
-import { DrawingCanvas } from "../Canvas/DrawingCanvas";
-import { Toolbar } from "../Toolbar/Toolbar";
-import { TextStyleBar } from "../Toolbar/TextStyleBar";
-import { ShapeStyleBar } from "../Toolbar/ShapeStyleBar";
+import { Excalidraw } from "@excalidraw/excalidraw";
+import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { useCanvasInteraction } from "../../hooks/useCanvasInteraction";
-import { useHistory } from "../../hooks/useHistory";
-import { loadElements, saveElements } from "../../services/db";
-import { exportJSON, exportSVG } from "../../utils/export";
-import { syncConnectors } from "../../utils/connectors";
 import type { CanvasState, ResizeDir } from "../../types";
-import type { DrawElement, TextElement, ToolType } from "../../types/elements";
-import type { DrawingCanvasHandle } from "../Canvas/DrawingCanvas";
 
 interface Props {
   initialState: CanvasState;
@@ -20,18 +12,6 @@ interface Props {
 
 const TITLE_HEIGHT = 40;
 const HANDLE_SIZE = 8;
-
-const TOOL_KEYS: Record<string, ToolType> = {
-  v: "select",
-  h: "hand",
-  c: "curve",
-  r: "rectangle",
-  o: "circle",
-  d: "diamond",
-  l: "line",
-  a: "arrow",
-  t: "text",
-};
 
 const resizeHandles: { dir: ResizeDir; style: React.CSSProperties }[] = [
   {
@@ -122,50 +102,18 @@ export function FloatingCanvas({
   onStateChange,
 }: Props) {
   const [visible, setVisible] = useState(false);
-  const [activeTool, setActiveTool] = useState<ToolType>("rectangle");
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [filename, setFilename] = useState("floatdraw");
-  const {
-    elements,
-    set: setElements,
-    reset: resetElements,
-    undo,
-    redo,
-    canUndo,
-    canRedo,
-  } = useHistory<DrawElement[]>([]);
 
   const containerRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<DrawingCanvasHandle>(null);
+  const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
   const handleCloseRef = useRef<() => void>(() => {});
 
-  // Refs so keyboard handler (registered once) always sees latest values
-  const elementsRef = useRef(elements);
-  useEffect(() => {
-    elementsRef.current = elements;
-  }, [elements]);
-  const selectedIdsRef = useRef(selectedIds);
-  useEffect(() => {
-    selectedIdsRef.current = selectedIds;
-  }, [selectedIds]);
-
-  // Load last session from IndexedDB on mount
-  useEffect(() => {
-    loadElements()
-      .then((els) => {
-        if (els.length > 0) resetElements(els);
-      })
-      .catch(() => {});
-  }, [resetElements]);
-
-  // Auto-save 600ms after last change
-  useEffect(() => {
-    const tid = setTimeout(() => saveElements(elements).catch(() => {}), 600);
-    return () => clearTimeout(tid);
-  }, [elements]);
-
+  // Excalidraw caches its on-screen offset; moving/resizing the window makes pointer coords stale
   const { pos, size, handleDragStart, handleResizeStart } =
-    useCanvasInteraction(initialState, onStateChange);
+    useCanvasInteraction(initialState, (state) => {
+      onStateChange(state);
+      apiRef.current?.refresh();
+    });
 
   const handleClose = () => {
     setVisible(false);
@@ -179,113 +127,41 @@ export function FloatingCanvas({
     return () => cancelAnimationFrame(id);
   }, []);
 
-  // keyboard: ESC → close, letter keys → switch tool, Ctrl+Z/Y → undo/redo, Del → delete, Ctrl+D → duplicate
+  // ESC closes the canvas only when Excalidraw has nothing of its own to cancel.
+  // Capture phase: read appState before Excalidraw's own ESC handler clears it.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // use activeElement (not e.target) — more reliable when events bubble from textarea
-      const active = document.activeElement;
-      const isTyping =
-        active?.tagName === "INPUT" || active?.tagName === "TEXTAREA";
-
-      if (e.key === "Escape") {
-        if (isTyping) return; // let TextInput cancel itself, don't close canvas
-        if (canvasRef.current?.cancelPolyline()) return;
-        if (selectedIdsRef.current.length > 0) {
-          setSelectedIds([]);
-          return;
-        }
-        handleCloseRef.current();
-        return;
-      }
-
-      if (isTyping) return; // don't switch tools while user is typing text
-
-      const ctrl = e.ctrlKey || e.metaKey;
-
-      if (ctrl && e.key.toLowerCase() === "a") {
-        e.preventDefault();
-        if (elementsRef.current.length > 0) {
-          setSelectedIds(elementsRef.current.map((el) => el.id));
-          setActiveTool("select");
-        }
-        return;
-      }
-
-      if (ctrl && e.key.toLowerCase() === "z") {
-        e.preventDefault();
-        if (e.shiftKey) redo();
-        else undo();
-        return;
-      }
-      if (ctrl && e.key.toLowerCase() === "y") {
-        e.preventDefault();
-        redo();
-        return;
-      }
+      if (e.key !== "Escape") return;
+      const target = e.composedPath()[0] as HTMLElement | undefined;
+      if (target?.tagName === "INPUT" || target?.tagName === "TEXTAREA") return;
+      const s = apiRef.current?.getAppState();
       if (
-        (e.key === "Delete" || e.key === "Backspace") &&
-        selectedIdsRef.current.length > 0
-      ) {
-        const sel = selectedIdsRef.current;
-        setElements(elementsRef.current.filter((el) => !sel.includes(el.id)));
-        setSelectedIds([]);
+        s &&
+        (s.editingTextElement ||
+          s.newElement ||
+          s.multiElement ||
+          s.openMenu ||
+          s.openPopup ||
+          s.openDialog ||
+          Object.keys(s.selectedElementIds).length > 0)
+      )
         return;
-      }
-      if (
-        ctrl &&
-        e.key.toLowerCase() === "d" &&
-        selectedIdsRef.current.length > 0
-      ) {
-        e.preventDefault();
-        const sel = selectedIdsRef.current;
-        const dupes = elementsRef.current
-          .filter((el) => sel.includes(el.id))
-          .map((el) => duplicateElement(el));
-        setElements([...elementsRef.current, ...dupes]);
-        setSelectedIds(dupes.map((el) => el.id));
-        return;
-      }
-
-      const tool = TOOL_KEYS[e.key.toLowerCase()];
-      if (tool) {
-        setActiveTool(tool);
-        if (tool !== "select") setSelectedIds([]);
-      }
+      handleCloseRef.current();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [undo, redo, setElements]); // all stable — effect registers once
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
 
-  // click outside to close
+  // click outside to close; composedPath because e.target is retargeted to the shadow host
   useEffect(() => {
     const onMouseDown = (e: MouseEvent) => {
-      const target = e.target as Element;
-      if (target.closest?.("[data-floatdraw-menu]")) return; // quick-connect popup
-      if (containerRef.current && !containerRef.current.contains(target)) {
+      if (containerRef.current && !e.composedPath().includes(containerRef.current)) {
         handleCloseRef.current();
       }
     };
     window.addEventListener("mousedown", onMouseDown, true);
     return () => window.removeEventListener("mousedown", onMouseDown, true);
   }, []);
-
-  const selectedEls = elements.filter((el) => selectedIds.includes(el.id));
-  const isSingleText =
-    selectedEls.length === 1 && selectedEls[0].type === "text";
-  const selectedTextEl = isSingleText
-    ? (selectedEls[0] as TextElement)
-    : undefined;
-  const showShapeBar = selectedEls.length > 0 && !isSingleText;
-  const shapeBarStyle = showShapeBar
-    ? (selectedEls.find((el) => el.type !== "text") ?? selectedEls[0]).style
-    : null;
-
-  const BAR_HEIGHT = 38;
-  const canvasHeight =
-    size.height -
-    TITLE_HEIGHT -
-    (selectedTextEl ? BAR_HEIGHT : 0) -
-    (showShapeBar ? BAR_HEIGHT : 0);
 
   return (
     <div
@@ -304,9 +180,8 @@ export function FloatingCanvas({
         zIndex: 2147483646,
         overflow: "hidden",
         opacity: visible ? 1 : 0,
-        transform: visible ? "scale(1)" : "scale(0.96)",
-        transition: "opacity 0.15s ease, transform 0.15s ease",
-        userSelect: "none",
+        // opacity only: Excalidraw measures its container via getBoundingClientRect, a scale() transform skews that
+        transition: "opacity 0.15s ease",
         pointerEvents: "all",
       }}
     >
@@ -340,6 +215,7 @@ export function FloatingCanvas({
           padding: "0 12px",
           gap: 8,
           cursor: "grab",
+          userSelect: "none",
         }}
         onMouseDown={handleDragStart}
       >
@@ -390,261 +266,18 @@ export function FloatingCanvas({
             }}
           />
         </div>
-
-        <div style={{ display: "flex", gap: 8 }}>
-          <ExportMenu
-            onPNG={() => canvasRef.current?.exportPNG(filename)}
-            onSVG={() => exportSVG(elements, filename)}
-            onJSON={() => exportJSON(elements, filename)}
-          />
-          <CloseButton onClick={handleClose} />
-        </div>
+        <CloseButton onClick={handleClose} />
       </div>
 
-      {/* Body: optional text style bar + toolbar + canvas */}
-      <div
-        style={{
-          flex: 1,
-          display: "flex",
-          flexDirection: "column",
-          overflow: "hidden",
-        }}
-      >
-        {selectedTextEl && (
-          <TextStyleBar
-            el={selectedTextEl}
-            onUpdate={(updated) =>
-              setElements(
-                syncConnectors(
-                  elements.map((el) => (el.id === updated.id ? updated : el)),
-                ),
-              )
-            }
-          />
-        )}
-        {showShapeBar && shapeBarStyle && (
-          <ShapeStyleBar
-            style={shapeBarStyle}
-            onUpdate={(patch) =>
-              setElements(
-                syncConnectors(
-                  elements.map((el) =>
-                    selectedIds.includes(el.id)
-                      ? { ...el, style: { ...el.style, ...patch } }
-                      : el,
-                  ),
-                ),
-              )
-            }
-          />
-        )}
-        <div style={{ flex: 1, display: "flex", overflow: "hidden" }}>
-          <Toolbar
-            activeTool={activeTool}
-            onChange={(tool) => {
-              setActiveTool(tool);
-              if (tool !== "select") setSelectedIds([]);
-            }}
-            onUndo={undo}
-            onRedo={redo}
-            canUndo={canUndo}
-            canRedo={canRedo}
-          />
-          <div style={{ flex: 1, overflow: "hidden", position: "relative" }}>
-            <DrawingCanvas
-              ref={canvasRef}
-              width={size.width - 44}
-              height={canvasHeight}
-              activeTool={activeTool}
-              elements={elements}
-              onAddElement={(el) =>
-                setElements(syncConnectors([...elements, el]))
-              }
-              onUpdateElement={(updated) =>
-                setElements(
-                  syncConnectors(
-                    elements.map((el) => (el.id === updated.id ? updated : el)),
-                  ),
-                )
-              }
-              onReplaceElements={(els) => setElements(syncConnectors(els))}
-              selectedIds={selectedIds}
-              onSelect={setSelectedIds}
-            />
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function ExportMenu({
-  onPNG,
-  onSVG,
-  onJSON,
-}: {
-  onPNG: () => void;
-  onSVG: () => void;
-  onJSON: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: MouseEvent) => {
-      if (!menuRef.current?.contains(e.target as Node)) setOpen(false);
-    };
-    window.addEventListener("mousedown", handler, true);
-    return () => window.removeEventListener("mousedown", handler, true);
-  }, [open]);
-
-  const choose = (fn: () => void) => {
-    fn();
-    setOpen(false);
-  };
-
-  const menuItems: { label: string; ext: string; fn: () => void }[] = [
-    { label: "PNG image", ext: ".png", fn: onPNG },
-    { label: "SVG vector", ext: ".svg", fn: onSVG },
-    { label: "JSON data", ext: ".json", fn: onJSON },
-  ];
-
-  return (
-    <div ref={menuRef} style={{ position: "relative" }}>
-      <button
-        title="Export"
-        onMouseDown={(e) => e.stopPropagation()}
-        onClick={() => setOpen((o) => !o)}
-        style={{
-          width: 28,
-          height: 28,
-          borderRadius: 6,
-          border: "none",
-          background: open ? "rgba(255,255,255,0.12)" : "transparent",
-          color: "#94a3b8",
-          cursor: "pointer",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          transition: "background 0.15s, color 0.15s",
-          flexShrink: 0,
-        }}
-        onMouseEnter={(e) => {
-          (e.currentTarget as HTMLElement).style.color = "#e2e8f0";
-        }}
-        onMouseLeave={(e) => {
-          (e.currentTarget as HTMLElement).style.color = "#94a3b8";
-        }}
-      >
-        <svg
-          width="15"
-          height="15"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-          <polyline points="7 10 12 15 17 10" />
-          <line x1="12" y1="15" x2="12" y2="3" />
-        </svg>
-      </button>
-
-      {open && (
-        <div
-          style={{
-            position: "absolute",
-            top: 34,
-            right: 0,
-            zIndex: 10,
-            background: "#1e1e2e",
-            borderRadius: 8,
-            boxShadow:
-              "0 8px 24px rgba(0,0,0,0.4), 0 0 0 1px rgba(255,255,255,0.08)",
-            overflow: "hidden",
-            minWidth: 148,
+      <div style={{ flex: 1, minHeight: 0, position: "relative" }}>
+        <Excalidraw
+          excalidrawAPI={(api) => {
+            apiRef.current = api;
           }}
-        >
-          {menuItems.map(({ label, ext, fn }) => (
-            <ExportMenuItem
-              key={ext}
-              label={label}
-              ext={ext}
-              onClick={() => choose(fn)}
-            />
-          ))}
-        </div>
-      )}
+        />
+      </div>
     </div>
   );
-}
-
-function ExportMenuItem({
-  label,
-  ext,
-  onClick,
-}: {
-  label: string;
-  ext: string;
-  onClick: () => void;
-}) {
-  const [hovered, setHovered] = useState(false);
-  return (
-    <button
-      onClick={onClick}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      style={{
-        width: "100%",
-        border: "none",
-        background: hovered ? "rgba(99,102,241,0.2)" : "transparent",
-        color: "#e2e8f0",
-        cursor: "pointer",
-        padding: "9px 14px",
-        display: "flex",
-        alignItems: "center",
-        gap: 10,
-        textAlign: "left",
-        fontFamily: "system-ui, sans-serif",
-        fontSize: 13,
-        transition: "background 0.1s",
-      }}
-    >
-      <span style={{ flex: 1 }}>{label}</span>
-      <span style={{ fontSize: 11, color: "#64748b", fontFamily: "monospace" }}>
-        {ext}
-      </span>
-    </button>
-  );
-}
-
-function duplicateElement(el: DrawElement): DrawElement {
-  const id = crypto.randomUUID();
-  const D = 20;
-  switch (el.type) {
-    case "line":
-    case "arrow":
-      return {
-        ...el,
-        id,
-        x1: el.x1 + D,
-        y1: el.y1 + D,
-        x2: el.x2 + D,
-        y2: el.y2 + D,
-      };
-    case "curve":
-      return { ...el, id, points: el.points.map((v) => v + D) };
-    default:
-      return {
-        ...el,
-        id,
-        x: (el as { x: number }).x + D,
-        y: (el as { y: number }).y + D,
-      };
-  }
 }
 
 function CloseButton({ onClick }: { onClick: () => void }) {

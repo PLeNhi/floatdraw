@@ -4,8 +4,6 @@ import { App } from '../App'
 import { loadButtonPosition } from '../services/storage'
 
 async function mount() {
-  console.log('[FloatDraw] content script loaded')
-
   if (document.getElementById('floatdraw-root')) return
 
   const saved = await loadButtonPosition().catch((err) => {
@@ -17,18 +15,25 @@ async function mount() {
     y: Math.floor(window.innerHeight / 3),
   }
 
-  const root = document.createElement('div')
-  root.id = 'floatdraw-root'
-  root.style.cssText =
+  const host = document.createElement('div')
+  host.id = 'floatdraw-root'
+  host.dir = 'ltr'
+  host.style.cssText =
     'position:fixed;top:0;left:0;width:0;height:0;z-index:2147483647;pointer-events:none;'
-  document.documentElement.appendChild(root)
 
-  ReactDOM.createRoot(root).render(
+  // Shadow DOM keeps host-page CSS out of the UI (and ours out of the page)
+  const shadow = host.attachShadow({ mode: 'open' })
+  const reset = document.createElement('style')
+  reset.textContent = ':host{all:initial}'
+  const mountPoint = document.createElement('div')
+  shadow.append(reset, mountPoint)
+  document.documentElement.appendChild(host)
+
+  ReactDOM.createRoot(mountPoint).render(
     <React.StrictMode>
       <App buttonInitialPosition={initialPosition} />
     </React.StrictMode>,
   )
-  console.log('[FloatDraw] mounted at', initialPosition)
 }
 
 mount()

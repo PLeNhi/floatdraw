@@ -1,8 +1,17 @@
-import React, { useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useState } from 'react'
 import { FloatingButton } from './components/FloatingButton/FloatingButton'
-import { FloatingCanvas } from './components/FloatingCanvas/FloatingCanvas'
 import { loadCanvasState, saveCanvasState } from './services/storage'
 import type { CanvasState, Position } from './types'
+
+// Excalidraw is a few MB: load it only when the canvas is first opened, not on every page
+const FloatingCanvas = lazy(async () => {
+  const [{ FloatingCanvas }, { injectExcalidrawStyles }] = await Promise.all([
+    import('./components/FloatingCanvas/FloatingCanvas'),
+    import('./components/FloatingCanvas/excalidrawSetup'),
+  ])
+  injectExcalidrawStyles(document.getElementById('floatdraw-root')!.shadowRoot!)
+  return { default: FloatingCanvas }
+})
 
 function defaultCanvasState(): CanvasState {
   const w = Math.min(860, Math.floor(window.innerWidth * 0.85))
@@ -42,11 +51,13 @@ export function App({ buttonInitialPosition }: Props) {
         />
       )}
       {isOpen && (
-        <FloatingCanvas
-          initialState={canvasState ?? defaultCanvasState()}
-          onClose={() => setIsOpen(false)}
-          onStateChange={handleStateChange}
-        />
+        <Suspense fallback={null}>
+          <FloatingCanvas
+            initialState={canvasState ?? defaultCanvasState()}
+            onClose={() => setIsOpen(false)}
+            onStateChange={handleStateChange}
+          />
+        </Suspense>
       )}
     </>
   )
