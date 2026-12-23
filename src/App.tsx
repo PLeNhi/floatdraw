@@ -5,11 +5,11 @@ import type { CanvasState, Position } from './types'
 
 // Excalidraw is a few MB: load it only when the canvas is first opened, not on every page
 const FloatingCanvas = lazy(async () => {
-  const [{ FloatingCanvas }, { injectExcalidrawStyles }] = await Promise.all([
+  const [{ FloatingCanvas }, { setupExcalidraw }] = await Promise.all([
     import('./components/FloatingCanvas/FloatingCanvas'),
     import('./components/FloatingCanvas/excalidrawSetup'),
   ])
-  injectExcalidrawStyles(document.getElementById('floatdraw-root')!.shadowRoot!)
+  setupExcalidraw(document.getElementById('floatdraw-root')!.shadowRoot!)
   return { default: FloatingCanvas }
 })
 

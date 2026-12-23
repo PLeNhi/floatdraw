@@ -19,7 +19,8 @@
     "default_title": "FloatDraw"
   },
   "permissions": [
-    "storage"
+    "storage",
+    "unlimitedStorage"
   ],
   "content_scripts": [
     {

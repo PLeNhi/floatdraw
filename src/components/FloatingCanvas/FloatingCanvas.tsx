@@ -1,8 +1,59 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Excalidraw } from "@excalidraw/excalidraw";
-import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+import {
+  Excalidraw,
+  MainMenu,
+  getNonDeletedElements,
+  hashElementsVersion,
+} from "@excalidraw/excalidraw";
+import type { OrderedExcalidrawElement } from "@excalidraw/excalidraw/element/types";
+import type {
+  AppState,
+  BinaryFiles,
+  ExcalidrawImperativeAPI,
+} from "@excalidraw/excalidraw/types";
 import { useCanvasInteraction } from "../../hooks/useCanvasInteraction";
+import { loadScene, saveScene, type SavedScene } from "../../services/storage";
 import type { CanvasState, ResizeDir } from "../../types";
+
+const SAVE_DELAY = 600;
+
+// View + tool preferences worth restoring; everything else in AppState is transient UI state
+const PERSISTED_APP_STATE = [
+  "name",
+  "viewBackgroundColor",
+  "theme",
+  "zoom",
+  "scrollX",
+  "scrollY",
+  "gridModeEnabled",
+  "currentItemStrokeColor",
+  "currentItemBackgroundColor",
+  "currentItemFillStyle",
+  "currentItemStrokeWidth",
+  "currentItemStrokeStyle",
+  "currentItemRoughness",
+  "currentItemOpacity",
+  "currentItemFontFamily",
+  "currentItemFontSize",
+  "currentItemTextAlign",
+  "currentItemRoundness",
+] as const satisfies readonly (keyof AppState)[];
+
+function toSavedScene(
+  allElements: readonly OrderedExcalidrawElement[],
+  appState: AppState,
+  files: BinaryFiles,
+): SavedScene {
+  const elements = getNonDeletedElements(allElements);
+  const usedFiles = new Set<string>(
+    elements.flatMap((el) => (el.type === "image" && el.fileId ? [el.fileId] : [])),
+  );
+  return {
+    elements,
+    appState: Object.fromEntries(PERSISTED_APP_STATE.map((k) => [k, appState[k]])),
+    files: Object.fromEntries(Object.entries(files).filter(([id]) => usedFiles.has(id))),
+  };
+}
 
 interface Props {
   initialState: CanvasState;
@@ -108,6 +159,60 @@ export function FloatingCanvas({
   const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
   const handleCloseRef = useRef<() => void>(() => {});
 
+  // ── persistence ─────────────────────────────────────────────────────────
+  // If loading fails we never save, so a read error can't wipe the stored scene
+  const canSave = useRef(false);
+  const lastSavedKey = useRef("");
+  const pending = useRef<SavedScene | null>(null);
+  const saveTimer = useRef<ReturnType<typeof setTimeout>>();
+
+  const [initialData] = useState(() =>
+    loadScene().then(
+      (scene) => {
+        canSave.current = true;
+        if (scene?.appState.name) setFilename(scene.appState.name);
+        return scene;
+      },
+      (err) => {
+        console.error("[FloatDraw] failed to load scene, saving disabled:", err);
+        return null;
+      },
+    ),
+  );
+
+  const flushSave = () => {
+    clearTimeout(saveTimer.current);
+    const scene = pending.current;
+    pending.current = null;
+    if (scene)
+      saveScene(scene).catch((err) => console.error("[FloatDraw] save failed:", err));
+  };
+
+  const handleChange = (
+    elements: readonly OrderedExcalidrawElement[],
+    appState: AppState,
+    files: BinaryFiles,
+  ) => {
+    if (appState.name) setFilename(appState.name); // renamed from Excalidraw's export dialog
+    if (!canSave.current) return;
+    // onChange fires on every pointer move; only save when something persisted actually changed
+    const key = `${hashElementsVersion(elements)}|${Object.keys(files).join()}|${PERSISTED_APP_STATE.map((k) => JSON.stringify(appState[k])).join()}`;
+    if (key === lastSavedKey.current) return;
+    lastSavedKey.current = key;
+    pending.current = toSavedScene(elements, appState, files);
+    clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(flushSave, SAVE_DELAY);
+  };
+
+  // don't drop the last edits when the canvas closes or the tab goes away (flushSave only touches refs)
+  useEffect(() => {
+    window.addEventListener("pagehide", flushSave);
+    return () => {
+      window.removeEventListener("pagehide", flushSave);
+      flushSave();
+    };
+  }, []);
+
   // Excalidraw caches its on-screen offset; moving/resizing the window makes pointer coords stale
   const { pos, size, handleDragStart, handleResizeStart } =
     useCanvasInteraction(initialState, (state) => {
@@ -152,12 +257,12 @@ export function FloatingCanvas({
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
-  // click outside to close; composedPath because e.target is retargeted to the shadow host
+  // click outside to close. Everything in our shadow host belongs to the canvas while it is open
+  // (window + Excalidraw modals portaled next to it); composedPath because e.target is retargeted.
   useEffect(() => {
     const onMouseDown = (e: MouseEvent) => {
-      if (containerRef.current && !e.composedPath().includes(containerRef.current)) {
-        handleCloseRef.current();
-      }
+      const host = (containerRef.current?.getRootNode() as ShadowRoot | undefined)?.host;
+      if (host && !e.composedPath().includes(host)) handleCloseRef.current();
     };
     window.addEventListener("mousedown", onMouseDown, true);
     return () => window.removeEventListener("mousedown", onMouseDown, true);
@@ -234,7 +339,10 @@ export function FloatingCanvas({
           </svg>
           <input
             value={filename}
-            onChange={(e) => setFilename(e.target.value)}
+            onChange={(e) => {
+              setFilename(e.target.value);
+              apiRef.current?.updateScene({ appState: { name: e.target.value } });
+            }}
             onMouseDown={(e) => e.stopPropagation()}
             onFocus={(e) => e.currentTarget.select()}
             onKeyDown={(e) => {
@@ -274,7 +382,22 @@ export function FloatingCanvas({
           excalidrawAPI={(api) => {
             apiRef.current = api;
           }}
-        />
+          initialData={initialData}
+          onChange={handleChange}
+          name={filename}
+        >
+          <MainMenu>
+            <MainMenu.DefaultItems.LoadScene />
+            <MainMenu.DefaultItems.Export />
+            <MainMenu.DefaultItems.SaveAsImage />
+            <MainMenu.DefaultItems.SearchMenu />
+            <MainMenu.DefaultItems.Help />
+            <MainMenu.DefaultItems.ClearCanvas />
+            <MainMenu.Separator />
+            <MainMenu.DefaultItems.ToggleTheme />
+            <MainMenu.DefaultItems.ChangeCanvasBackground />
+          </MainMenu>
+        </Excalidraw>
       </div>
     </div>
   );
