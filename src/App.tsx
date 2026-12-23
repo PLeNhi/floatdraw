@@ -31,10 +31,25 @@ interface Props {
 
 export function App({ buttonInitialPosition }: Props) {
   const [isOpen, setIsOpen] = useState(false)
+  // Both stay mounted after the first open and are only hidden: remounting re-initialised Excalidraw on
+  // every open (lag) and reset the button to its page-load position.
+  const [hasOpened, setHasOpened] = useState(false)
   const [canvasState, setCanvasState] = useState<CanvasState | null>(null)
 
   useEffect(() => {
     loadCanvasState().then(setCanvasState)
+  }, [])
+
+  // toolbar icon (src/background/index.ts)
+  useEffect(() => {
+    const onMessage = (msg: unknown, _sender: unknown, sendResponse: (ok: boolean) => void) => {
+      if ((msg as { type?: string } | null)?.type !== 'floatdraw:toggle') return
+      setHasOpened(true)
+      setIsOpen((open) => !open)
+      sendResponse(true)
+    }
+    chrome.runtime.onMessage.addListener(onMessage)
+    return () => chrome.runtime.onMessage.removeListener(onMessage)
   }, [])
 
   const handleStateChange = (state: CanvasState) => {
@@ -44,15 +59,19 @@ export function App({ buttonInitialPosition }: Props) {
 
   return (
     <>
-      {!isOpen && (
+      <div hidden={isOpen}>
         <FloatingButton
           initialPosition={buttonInitialPosition}
-          onOpen={() => setIsOpen(true)}
+          onOpen={() => {
+            setHasOpened(true)
+            setIsOpen(true)
+          }}
         />
-      )}
-      {isOpen && (
+      </div>
+      {hasOpened && (
         <Suspense fallback={null}>
           <FloatingCanvas
+            open={isOpen}
             initialState={canvasState ?? defaultCanvasState()}
             onClose={() => setIsOpen(false)}
             onStateChange={handleStateChange}

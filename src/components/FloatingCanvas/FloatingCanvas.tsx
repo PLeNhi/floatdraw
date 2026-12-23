@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
+  CaptureUpdateAction,
   Excalidraw,
   MainMenu,
   bumpVersion,
@@ -19,7 +20,12 @@ import type {
 import { useCanvasInteraction } from "../../hooks/useCanvasInteraction";
 import { StickyNotesButton } from "./StickyNotes";
 import { migrateLegacy } from "../../services/legacyMigration";
-import { loadScene, saveScene, type SavedScene } from "../../services/storage";
+import {
+  loadScene,
+  onSceneSavedElsewhere,
+  saveScene,
+  type SavedScene,
+} from "../../services/storage";
 import type { CanvasState, ResizeDir } from "../../types";
 
 const SAVE_DELAY = 600;
@@ -63,6 +69,7 @@ function toSavedScene(
 }
 
 interface Props {
+  open: boolean;
   initialState: CanvasState;
   onClose: () => void;
   onStateChange: (state: CanvasState) => void;
@@ -155,16 +162,17 @@ const resizeHandles: { dir: ResizeDir; style: React.CSSProperties }[] = [
 ];
 
 export function FloatingCanvas({
+  open,
   initialState,
   onClose,
   onStateChange,
 }: Props) {
-  const [visible, setVisible] = useState(false);
   const [filename, setFilename] = useState("floatdraw");
 
   const containerRef = useRef<HTMLDivElement>(null);
   const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
   const handleCloseRef = useRef<() => void>(() => {});
+  const openRef = useRef(open);
 
   // ── persistence ─────────────────────────────────────────────────────────
   // If loading fails we never save, so a read error can't wipe the stored scene
@@ -173,6 +181,8 @@ export function FloatingCanvas({
   const pending = useRef<SavedScene | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout>>();
   const importedIds = useRef<Set<string>>(new Set());
+  // The canvas stays mounted while hidden, so another tab may save a newer scene in the meantime
+  const sceneFromElsewhere = useRef<SavedScene | null>(null);
 
   const [initialData] = useState(() =>
     loadScene().then(
@@ -198,9 +208,20 @@ export function FloatingCanvas({
     clearTimeout(saveTimer.current);
     const scene = pending.current;
     pending.current = null;
-    if (scene)
-      saveScene(scene).catch((err) => console.error("[FloatDraw] save failed:", err));
+    if (!scene) return;
+    sceneFromElsewhere.current = null; // ours is newer now: last writer wins
+    saveScene(scene).catch((err) => console.error("[FloatDraw] save failed:", err));
   };
+
+  // shortcut: if two tabs edit with the canvas open at the same time, the last save wins; merge with
+  // reconcileElements if that ever matters
+  useEffect(
+    () =>
+      onSceneSavedElsewhere((scene) => {
+        sceneFromElsewhere.current = scene;
+      }),
+    [],
+  );
 
   // Imported text was measured before Excalidraw registered its fonts, and Excalidraw clips text to the
   // stored width. Once the scene is live, load the glyphs and measure again.
@@ -259,23 +280,41 @@ export function FloatingCanvas({
       apiRef.current?.refresh();
     });
 
-  const handleClose = () => {
-    setVisible(false);
-    setTimeout(onClose, 150);
-  };
+  const handleClose = onClose;
   handleCloseRef.current = handleClose;
 
-  // mount animation
+  // Show/hide. Closing can also come from the toolbar icon (App), so the side effects live here.
   useEffect(() => {
-    const id = requestAnimationFrame(() => setVisible(true));
-    return () => cancelAnimationFrame(id);
-  }, []);
+    openRef.current = open;
+    const api = apiRef.current;
+    if (!open) {
+      flushSave();
+      // keystrokes must go back to the page, not to a hidden canvas
+      const root = containerRef.current?.getRootNode() as ShadowRoot | undefined;
+      (root?.activeElement as HTMLElement | null)?.blur();
+      return;
+    }
+    if (!api) return;
+    const scene = sceneFromElsewhere.current;
+    if (scene) {
+      sceneFromElsewhere.current = null;
+      api.addFiles(Object.values(scene.files));
+      api.updateScene({
+        elements: restoreElements(scene.elements, null),
+        appState: scene.appState as AppState,
+        captureUpdate: CaptureUpdateAction.NEVER,
+      });
+      api.history.clear(); // undo must not resurrect this tab's older scene
+      if (scene.appState.name) setFilename(scene.appState.name);
+    }
+    api.refresh();
+  }, [open]);
 
   // ESC closes the canvas only when Excalidraw has nothing of its own to cancel.
   // Capture phase: read appState before Excalidraw's own ESC handler clears it.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (!openRef.current || e.key !== "Escape") return;
       const target = e.composedPath()[0] as HTMLElement | undefined;
       if (target?.tagName === "INPUT" || target?.tagName === "TEXTAREA") return;
       const s = apiRef.current?.getAppState();
@@ -300,6 +339,7 @@ export function FloatingCanvas({
   // (window + Excalidraw modals portaled next to it); composedPath because e.target is retargeted.
   useEffect(() => {
     const onMouseDown = (e: MouseEvent) => {
+      if (!openRef.current) return;
       const host = (containerRef.current?.getRootNode() as ShadowRoot | undefined)?.host;
       if (host && !e.composedPath().includes(host)) handleCloseRef.current();
     };
@@ -323,10 +363,12 @@ export function FloatingCanvas({
           "0 24px 64px rgba(0,0,0,0.35), 0 0 0 1px rgba(255,255,255,0.08)",
         zIndex: 2147483646,
         overflow: "hidden",
-        opacity: visible ? 1 : 0,
+        // hidden with visibility (not display:none) so Excalidraw keeps its size while closed;
         // opacity only: Excalidraw measures its container via getBoundingClientRect, a scale() transform skews that
-        transition: "opacity 0.15s ease",
-        pointerEvents: "all",
+        opacity: open ? 1 : 0,
+        visibility: open ? "visible" : "hidden",
+        transition: open ? "opacity 0.15s ease" : "opacity 0.15s ease, visibility 0s linear 0.15s",
+        pointerEvents: open ? "all" : "none",
       }}
     >
       {/* Resize handles */}

@@ -36,7 +36,13 @@ export interface SavedScene {
   elements: readonly ExcalidrawElement[]
   appState: Partial<AppState>
   files: BinaryFiles
+  rev?: string // set on every save; tells this tab's own writes apart from other tabs'
 }
+
+// crypto.randomUUID needs a secure context, and a content script shares the page's (http:// sites aren't)
+export const randomId = () => Math.random().toString(36).slice(2) + Date.now().toString(36)
+
+const ownRevs = new Set<string>()
 
 export async function loadScene(): Promise<SavedScene | null> {
   const result = await chrome.storage.local.get(SCENE_KEY)
@@ -44,5 +50,17 @@ export async function loadScene(): Promise<SavedScene | null> {
 }
 
 export function saveScene(scene: SavedScene): Promise<void> {
-  return chrome.storage.local.set({ [SCENE_KEY]: scene })
+  const rev = randomId()
+  ownRevs.add(rev)
+  return chrome.storage.local.set({ [SCENE_KEY]: { ...scene, rev } })
+}
+
+// Scene saved by another tab (or another site's tab). Returns an unsubscribe function.
+export function onSceneSavedElsewhere(callback: (scene: SavedScene) => void): () => void {
+  const listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+    const scene = changes[SCENE_KEY]?.newValue as SavedScene | undefined
+    if (area === 'local' && scene && !(scene.rev && ownRevs.has(scene.rev))) callback(scene)
+  }
+  chrome.storage.onChanged.addListener(listener)
+  return () => chrome.storage.onChanged.removeListener(listener)
 }

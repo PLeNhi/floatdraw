@@ -14,6 +14,7 @@ Permissions
 
 - storage — used solely to save your drawing locally in the browser.
 - unlimitedStorage — lets drawings with pasted images grow beyond the default local storage quota. Data still stays on your device.
+- activeTab, scripting — when you click the toolbar icon on a tab that was already open before FloatDraw was installed or updated, these let the extension add its canvas to that tab without reloading it. Only used on the tab you clicked.
 - content_scripts on all URLs — used only to render the floating canvas overlay when activated by the user. The extension does not read, modify, or transmit any content from the pages you visit.
 
 Third Parties

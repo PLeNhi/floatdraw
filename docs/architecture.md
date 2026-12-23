@@ -88,9 +88,18 @@ v0.1 kept elements in IndexedDB, which in a content script is per site. When the
 
 ## Flows
 
-**Open**: button → lazy-load canvas chunk (first time) → load scene (+ migrate) → render.
+**Open**: floating button or toolbar icon → first time: lazy-load the canvas chunk, load scene
+(+ migrate), mount Excalidraw. After that the canvas and the button stay mounted and are only
+shown/hidden (`visibility`), so reopening is instant and the button keeps its dragged position.
+If another tab saved meanwhile (`chrome.storage.onChanged`, own saves told apart by `rev`), that
+scene is applied on open and undo history is cleared.
 
-**Close**: ESC (only when Excalidraw has nothing to cancel), click outside, or ✕ → flush save → button.
+**Close**: ESC (only when Excalidraw has nothing to cancel), click outside, ✕ or toolbar icon →
+flush save → blur so keys go back to the page → button.
+
+**Toolbar icon** (`src/background/index.ts`): toggles the canvas. A tab opened before the
+extension was installed/updated has no content script, so it is injected on click (`activeTab` +
+`scripting`) and the toggle is retried until the app answers.
 
 **Export**: Excalidraw's menu (PNG, SVG, clipboard, `.excalidraw` file); the file name is the
 title-bar name (`appState.name`).

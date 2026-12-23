@@ -9,6 +9,7 @@ import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 // "Sticky Notes" by ferminrp, from libraries.excalidraw.com (excalidraw-libraries, MIT)
 import library from "./stickyNotes.json";
+import { randomId } from "../../services/storage";
 
 // restore upgrades the 2021 element format (strokeSharpness, boundElementIds…) to the current one
 const NOTES = restoreLibraryItems(
@@ -25,7 +26,7 @@ function insertNote(api: ExcalidrawImperativeAPI, source: readonly ExcalidrawEle
 
   const newIds = new Map<string, string>();
   const fresh = (id: string) => {
-    if (!newIds.has(id)) newIds.set(id, crypto.randomUUID());
+    if (!newIds.has(id)) newIds.set(id, randomId());
     return newIds.get(id)!;
   };
   const copies = restoreElements(
