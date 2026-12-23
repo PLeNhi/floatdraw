@@ -2,16 +2,22 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   Excalidraw,
   MainMenu,
+  bumpVersion,
   getNonDeletedElements,
   hashElementsVersion,
+  restoreElements,
 } from "@excalidraw/excalidraw";
-import type { OrderedExcalidrawElement } from "@excalidraw/excalidraw/element/types";
+import type {
+  ExcalidrawTextElement,
+  OrderedExcalidrawElement,
+} from "@excalidraw/excalidraw/element/types";
 import type {
   AppState,
   BinaryFiles,
   ExcalidrawImperativeAPI,
 } from "@excalidraw/excalidraw/types";
 import { useCanvasInteraction } from "../../hooks/useCanvasInteraction";
+import { migrateLegacy } from "../../services/legacyMigration";
 import { loadScene, saveScene, type SavedScene } from "../../services/storage";
 import type { CanvasState, ResizeDir } from "../../types";
 
@@ -165,13 +171,20 @@ export function FloatingCanvas({
   const lastSavedKey = useRef("");
   const pending = useRef<SavedScene | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout>>();
+  const importedIds = useRef<Set<string>>(new Set());
 
   const [initialData] = useState(() =>
     loadScene().then(
-      (scene) => {
+      async (stored) => {
         canSave.current = true;
+        const scene = await migrateLegacy(stored);
         if (scene?.appState.name) setFilename(scene.appState.name);
-        return scene;
+        if (!scene || scene === stored) return scene;
+        const before = new Set(stored?.elements.map((el) => el.id));
+        importedIds.current = new Set(
+          scene.elements.filter((el) => !before.has(el.id)).map((el) => el.id),
+        );
+        return { ...scene, scrollToContent: true }; // bring the imported drawings into view
       },
       (err) => {
         console.error("[FloatDraw] failed to load scene, saving disabled:", err);
@@ -188,6 +201,27 @@ export function FloatingCanvas({
       saveScene(scene).catch((err) => console.error("[FloatDraw] save failed:", err));
   };
 
+  // Imported text was measured before Excalidraw registered its fonts, and Excalidraw clips text to the
+  // stored width. Once the scene is live, load the glyphs and measure again.
+  const remeasureImportedText = async (ids: Set<string>) => {
+    const api = apiRef.current;
+    if (!api) return;
+    const texts = api
+      .getSceneElements()
+      .filter((el) => el.type === "text" && ids.has(el.id)) as ExcalidrawTextElement[];
+    // the importer only produces Excalidraw's default font
+    await Promise.all(texts.map((t) => document.fonts.load(`${t.fontSize}px Excalifont`, t.text)));
+    // refreshDimensions only runs together with repairBindings; it mutates without bumping the version,
+    // so bump it ourselves to invalidate Excalidraw's render cache and trigger a save
+    const fixed = new Map(
+      restoreElements(texts, null, { refreshDimensions: true, repairBindings: true }).map((el) => [
+        el.id,
+        bumpVersion(el),
+      ]),
+    );
+    api.updateScene({ elements: api.getSceneElements().map((el) => fixed.get(el.id) ?? el) });
+  };
+
   const handleChange = (
     elements: readonly OrderedExcalidrawElement[],
     appState: AppState,
@@ -195,6 +229,10 @@ export function FloatingCanvas({
   ) => {
     if (appState.name) setFilename(appState.name); // renamed from Excalidraw's export dialog
     if (!canSave.current) return;
+    if (importedIds.current.size > 0) {
+      remeasureImportedText(importedIds.current);
+      importedIds.current = new Set();
+    }
     // onChange fires on every pointer move; only save when something persisted actually changed
     const key = `${hashElementsVersion(elements)}|${Object.keys(files).join()}|${PERSISTED_APP_STATE.map((k) => JSON.stringify(appState[k])).join()}`;
     if (key === lastSavedKey.current) return;
