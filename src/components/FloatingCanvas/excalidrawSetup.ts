@@ -82,6 +82,8 @@ export function setupExcalidraw(shadow: ShadowRoot) {
     .replace(FONT_FACE, '')
     .replace(/:root\[dir=(ltr|rtl)\]/g, ':host([dir=$1])')
     .replace(/:root/g, ':host') +
-    '[data-floatdraw-portal]>.excalidraw-modal-container{pointer-events:auto}'
+    '[data-floatdraw-portal]>.excalidraw-modal-container{pointer-events:auto}' +
+    // no prop hides the Library button in 0.18
+    '.excalidraw .default-sidebar-trigger{display:none}'
   shadow.appendChild(style)
 }
