@@ -3,37 +3,19 @@
 ## Overview
 
 ```
-Chrome Page
-
-        │
-
-        ▼
-
-Content Script
-
-        │
-
-        ▼
-
-Floating Button
-
-        │
-
-        ▼
-
-Floating Canvas
-
-        │
-
-        ▼
-
-Canvas Engine
-
-        │
-
-        ▼
-
-IndexedDB
+Any web page
+   │
+   ▼
+Content script  (src/content/index.tsx, runs on every page, ~150 KB)
+   │  mounts a Shadow DOM host: page CSS can't reach our UI, ours can't reach the page
+   ▼
+Floating Button  ──click──▶  Floating Canvas  (lazy-loaded chunk, first open only)
+                                  │
+                                  ▼
+                             Excalidraw  (@excalidraw/excalidraw)
+                                  │  onChange (debounced)
+                                  ▼
+                             chrome.storage.local  (one scene, shared by all sites)
 ```
 
 ---
@@ -42,219 +24,73 @@ IndexedDB
 
 ```
 src/
-
-    background/
-
-    content/
-
+    background/                 service worker (empty for now)
+    content/index.tsx           mounts the Shadow DOM host + React root
+    App.tsx                     button ⇄ canvas, lazy-loads the canvas
     components/
-
-        FloatingButton/
-
+        FloatingButton/         draggable, snaps to edges, remembers position
         FloatingCanvas/
-
-        Toolbar/
-
-        Canvas/
-
+            FloatingCanvas.tsx  window chrome (move/resize/close) + Excalidraw + persistence
+            excalidrawSetup.ts  makes Excalidraw work inside Shadow DOM (see below)
     hooks/
-
+        useDraggable.ts         floating button drag
+        useCanvasInteraction.ts window move/resize
     services/
-
-        storage/
-
-        export/
-
+        storage.ts              chrome.storage: button position, window rect, scene
+        legacyMigration.ts      one-time import of v0.1 (Konva) drawings
     types/
-
-    assets/
 ```
 
 ---
 
-## Main Components
+## Excalidraw inside Shadow DOM
 
-### Floating Button
+Excalidraw assumes it lives in the main document. `excalidrawSetup.ts` adapts it, and it only runs in
+the content script's isolated world, so the host page never sees any of these changes:
 
-Responsibilities
+- **CSS**: the stylesheet is injected into the shadow root with `:root` rewritten to `:host`. Its
+  `@font-face` rules go to the document instead, because they are ignored inside a shadow tree.
+- **Fonts**: copied into `dist/fonts` at build time (`vite.config.ts`) and served as web accessible
+  resources, so a page's CSP can't block them. The CJK font (Xiaolai, ~12 MB) is not bundled;
+  Excalidraw falls back to its CDN for it.
+- **Portals**: Excalidraw appends modals and tooltips to `document.body`. In the isolated world
+  `document.body` is redefined to a full-viewport, click-through div inside the shadow root.
+- **Event retargeting**: listeners on `document`/`window` see `event.target` as the shadow host,
+  which made Excalidraw's "click outside" logic close every menu instantly. Pointer/mouse listeners
+  added there get a proxied event whose `target` is the real element (`composedPath()[0]`).
 
-- Always visible
-- Draggable
-- Remember position
-- Toggle canvas
-
----
-
-### Floating Canvas
-
-Responsibilities
-
-- Open
-- Close
-- Resize
-- Move
-- Handle focus
+Re-test menus, popovers and modals after every Excalidraw upgrade.
 
 ---
 
-### Toolbar
+## Persistence
 
-Responsibilities
-
-- Drawing tools
-- Undo
-- Redo
-- Export
-
----
-
-### Canvas Engine
-
-Responsibilities
-
-- Shapes
-- Selection
-- Zoom
-- Pan
-- Snap
-- History
+- `onChange` fires on every pointer move. A save is scheduled (600 ms debounce) only when element
+  versions, file ids or the persisted part of `appState` change.
+- Saved: non-deleted elements, image files still referenced, and a whitelist of `appState`
+  (name, background, theme, zoom/scroll, grid, current tool styles).
+- Pending saves are flushed when the canvas closes and on `pagehide`.
+- If loading fails, saving stays disabled so a read error can't overwrite the stored scene.
 
 ---
 
-### Storage Service
+## Legacy migration (v0.1 → Excalidraw)
 
-Responsibilities
+v0.1 kept elements in IndexedDB, which in a content script is per site. When the canvas opens:
 
-- Save
-
-- Load
-
-- Auto Save
-
-Uses IndexedDB.
+1. Read `floatdraw/drawings/current` from this site's IndexedDB (without creating the DB if missing).
+2. Convert with `convertToExcalidrawElements` (ids kept so arrow bindings survive).
+3. Append to the shared scene, to the right of existing content; ids already present are skipped.
+4. Save the merged scene, then move the old data to the `migrated-to-excalidraw` key.
+5. Scroll the imported content into view and remeasure its text once Excalidraw's fonts load.
 
 ---
 
-## Data Model
+## Flows
 
-```
-Project
+**Open**: button → lazy-load canvas chunk (first time) → load scene (+ migrate) → render.
 
-    id
+**Close**: ESC (only when Excalidraw has nothing to cancel), click outside, or ✕ → flush save → button.
 
-    name
-
-    createdAt
-
-    updatedAt
-
-    elements[]
-```
-
----
-
-Each Element
-
-```
-type
-
-position
-
-rotation
-
-style
-
-text
-
-points
-```
-
----
-
-## Export Flow
-
-Canvas
-
-↓
-
-Serialize
-
-↓
-
-PNG
-
-↓
-
-Download
-
----
-
-## Auto Save Flow
-
-User Draws
-
-↓
-
-Debounce 2 seconds
-
-↓
-
-Serialize
-
-↓
-
-IndexedDB
-
----
-
-## Open Flow
-
-Floating Button
-
-↓
-
-Canvas Opens
-
-↓
-
-Load Latest Project
-
-↓
-
-Render
-
----
-
-## Close Flow
-
-Canvas
-
-↓
-
-Auto Save
-
-↓
-
-Collapse
-
-↓
-
-Floating Button
-
-floatdraw/
-│
-├── README.md # Giới thiệu dự án
-├── PRODUCT.md # Tầm nhìn & UX
-├── ARCHITECTURE.md # Kiến trúc kỹ thuật
-├── ROADMAP.md # MVP → V1 → V2
-├── CONTRIBUTING.md
-├── package.json
-│
-├── src/
-├── public/
-├── docs/
-│ ├── ui/
-│ ├── decisions/
-│ └── assets/
-│
-└── screenshots/
+**Export**: Excalidraw's menu (PNG, SVG, clipboard, `.excalidraw` file); the file name is the
+title-bar name (`appState.name`).

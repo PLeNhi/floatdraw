@@ -66,45 +66,41 @@ Overlay on top of webpage.
 
 Does NOT create a new browser tab.
 
-Supports:
+Supports (powered by [Excalidraw](https://github.com/excalidraw/excalidraw)):
 
-- Dot Grid background
 - Infinite canvas
-- Pan
-- Zoom
+- Pan & Zoom
+- Grid
+- Dark mode
 
 ---
 
 ### Drawing Tools
 
-- Select
+- Selection
 - Hand
-- Pen
 - Rectangle
-- Rounded Rectangle
-- Circle
 - Diamond
+- Ellipse
+- Arrow (binds to shapes)
 - Line
-- Arrow
-- Double Arrow
-- Curve
+- Free draw
 - Text
+- Image
+- Eraser
+- Flowchart: select a shape and press Cmd/Ctrl + Arrow key
 
 ---
 
 ### Editing
 
-Undo
+Undo / Redo
 
-Redo
+Delete / Duplicate
 
-Delete
+Bring to front / Send to back
 
-Duplicate
-
-Bring to front
-
-Send to back
+Group, align, lock
 
 ---
 
@@ -114,13 +110,15 @@ PNG
 
 SVG
 
-JSON
+Copy to clipboard
+
+.excalidraw file (open it again from the menu)
 
 ---
 
 ### Auto Save
 
-Automatically save every few seconds.
+Saved automatically shortly after every change and when the canvas closes.
 
 No manual Save required.
 
@@ -128,15 +126,19 @@ No manual Save required.
 
 ### Storage
 
-IndexedDB
+`chrome.storage.local`: one drawing, shared across every website.
 
 No cloud required.
+
+Drawings made with FloatDraw 0.1 (stored per website) are imported automatically the first time the canvas is opened on the website where they were drawn.
 
 ---
 
 ### Performance Goal
 
 Canvas should open in less than 150ms.
+
+The drawing engine is loaded only when the canvas is opened for the first time, so pages that never open it pay only for the floating button.
 
 ---
 
@@ -146,13 +148,13 @@ React
 
 TypeScript
 
-Konva.js
+Excalidraw (`@excalidraw/excalidraw`)
 
 Chrome Extension Manifest V3
 
-IndexedDB
+chrome.storage
 
-Vite
+Vite + CRXJS
 
 ---
 
