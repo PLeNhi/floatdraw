@@ -88,16 +88,17 @@ v0.1 kept elements in IndexedDB, which in a content script is per site. When the
 
 ## Flows
 
-**Open**: floating button or toolbar icon → first time: lazy-load the canvas chunk, load scene
+**Open**: floating button → first time: lazy-load the canvas chunk, load scene
 (+ migrate), mount Excalidraw. After that the canvas and the button stay mounted and are only
 shown/hidden (`visibility`), so reopening is instant and the button keeps its dragged position.
 If another tab saved meanwhile (`chrome.storage.onChanged`, own saves told apart by `rev`), that
 scene is applied on open and undo history is cleared.
 
-**Close**: ESC (only when Excalidraw has nothing to cancel), click outside, ✕ or toolbar icon →
+**Close**: ESC (only when Excalidraw has nothing to cancel), click outside, ✕, or hiding FloatDraw with the toolbar icon →
 flush save → blur so keys go back to the page → button.
 
-**Toolbar icon** (`src/background/index.ts`): toggles the canvas. The content script is not in the
+**Toolbar icon** (`src/background/index.ts`): shows/hides the floating button on the tab (hiding also
+closes the canvas); only the button opens the canvas. The content script is not in the
 manifest; it is built via CRXJS `?script` and injected on the first click (`activeTab` + `scripting`),
 then the toggle is retried until the app answers. A root left by a previous extension version (dead
 after reload/update) is replaced on injection.

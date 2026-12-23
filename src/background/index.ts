@@ -11,7 +11,7 @@ async function sendToggle(tabId: number): Promise<boolean> {
   }
 }
 
-// Toolbar icon toggles the canvas; the first click on a tab injects the app (activeTab + scripting).
+// Toolbar icon shows/hides the floating button; the first click on a tab injects the app (activeTab + scripting).
 chrome.action.onClicked.addListener(async (tab) => {
   if (tab.id === undefined || (await sendToggle(tab.id))) return
   try {

@@ -31,6 +31,9 @@ interface Props {
 
 export function App({ buttonInitialPosition }: Props) {
   const [isOpen, setIsOpen] = useState(false)
+  // The toolbar icon shows/hides FloatDraw on this tab; it starts hidden and the icon click that
+  // injected the app turns it on right away
+  const [active, setActive] = useState(false)
   // Both stay mounted after the first open and are only hidden: remounting re-initialised Excalidraw on
   // every open (lag) and reset the button to its page-load position.
   const [hasOpened, setHasOpened] = useState(false)
@@ -40,12 +43,12 @@ export function App({ buttonInitialPosition }: Props) {
     loadCanvasState().then(setCanvasState)
   }, [])
 
-  // toolbar icon (src/background/index.ts)
+  // toolbar icon (src/background/index.ts): show/hide the floating button only; the button opens the canvas
   useEffect(() => {
     const onMessage = (msg: unknown, _sender: unknown, sendResponse: (ok: boolean) => void) => {
       if ((msg as { type?: string } | null)?.type !== 'floatdraw:toggle') return
-      setHasOpened(true)
-      setIsOpen((open) => !open)
+      setActive((a) => !a)
+      setIsOpen(false) // hiding FloatDraw also closes the canvas; showing it never opens the canvas
       sendResponse(true)
     }
     chrome.runtime.onMessage.addListener(onMessage)
@@ -59,7 +62,7 @@ export function App({ buttonInitialPosition }: Props) {
 
   return (
     <>
-      <div hidden={isOpen}>
+      <div hidden={!active || isOpen}>
         <FloatingButton
           initialPosition={buttonInitialPosition}
           onOpen={() => {
